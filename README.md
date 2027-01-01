@@ -30,6 +30,11 @@ https://raw.githubusercontent.com/arianuri/DreamyReader/main/extensions/index.js
 
 You can also add custom GitHub raw manifest URLs directly inside the app. See [`EXTENSIONS.md`](EXTENSIONS.md) for how to build and register new site extensions.
 
+## Automated Releases (GitHub Actions)
+
+- **CI** ([`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)): Runs `testDebugUnitTest` and `assembleDebug` on every push and pull request to `main`.
+- **Auto-Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): Automatically runs unit tests, builds `app-release.apk`, generates release notes, and publishes a GitHub Release whenever a `v*` tag is pushed (or when triggered manually from **Actions → Release APK → Run workflow**).
+
 ## Building Locally
 
 Requires **JDK 17+** (JDK 21 works) and Android SDK 37.
