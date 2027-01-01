@@ -3,6 +3,7 @@ package com.dreamyreader.app.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -129,6 +131,11 @@ fun DreamyCoverImage(
     Box(
         modifier = modifier
             .clip(shape)
+            .border(
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                shape = shape,
+            )
             .background(
                 Brush.linearGradient(
                     listOf(
@@ -282,13 +289,18 @@ fun NovelExpressiveCard(
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
+            .border(
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isBlurred) 0.14f else 0.24f),
+                shape = RoundedCornerShape(26.dp),
+            )
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = if (isBlurred) {
                 MaterialTheme.colorScheme.surfaceContainerLow
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
+                MaterialTheme.colorScheme.surfaceContainerLow
             },
         ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isBlurred) 0.dp else 1.dp),
@@ -342,8 +354,19 @@ fun NovelExpressiveCard(
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).padding(end = 2.dp),
                         )
+                        IconButton(
+                            onClick = onToggleLibrary,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (inLibrary) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                                contentDescription = if (inLibrary) "Remove from library" else "Add to library",
+                                modifier = Modifier.size(19.dp),
+                                tint = if (inLibrary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Box {
                             IconButton(
                                 onClick = { menuExpanded = true },

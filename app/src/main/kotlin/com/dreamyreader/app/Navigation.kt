@@ -3,11 +3,14 @@ package com.dreamyreader.app
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -150,6 +153,7 @@ fun DreamyReaderApp(
         }
     }
 
+    val allSourcesById = remember(allSources) { allSources.associateBy { it.id } }
     val libraryKeys = remember(library) {
         library.map { "${it.sourceId}::${it.slug}" }.toSet()
     }
@@ -209,7 +213,7 @@ fun DreamyReaderApp(
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = 84.dp),
+                    modifier = Modifier.padding(bottom = 92.dp),
                 )
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -229,7 +233,9 @@ fun DreamyReaderApp(
                         ) {
                             AnimatedContent(
                                 targetState = activeTab,
-                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                transitionSpec = {
+                                    (fadeIn() + scaleIn(initialScale = 0.985f)) togetherWith fadeOut()
+                                },
                                 label = "homeTab",
                             ) { tab ->
                                 when (tab) {
@@ -312,31 +318,27 @@ fun DreamyReaderApp(
 
                                     HomeTab.LIBRARY -> LibraryScreen(
                                         library = library,
+                                        sourcesById = allSourcesById,
                                         isCheckingUpdates = isCheckingUpdates,
                                         onCheckUpdates = { triggerUpdateCheck() },
-                                        onNovelClick = { slug ->
-                                            val src = library.firstOrNull { it.slug == slug }?.sourceId ?: activeSourceId
-                                            backStack.add(NovelDetailRoute(slug = slug, sourceId = src))
+                                        onNovelClick = { entry ->
+                                            backStack.add(NovelDetailRoute(slug = entry.slug, sourceId = entry.sourceId))
                                         },
-                                        onResumeChapter = { slug, idx ->
-                                            val src = library.firstOrNull { it.slug == slug }?.sourceId ?: activeSourceId
-                                            backStack.add(ReaderRoute(slug = slug, chapterIndex = idx, sourceId = src))
+                                        onResumeChapter = { entry, idx ->
+                                            backStack.add(ReaderRoute(slug = entry.slug, chapterIndex = idx, sourceId = entry.sourceId))
                                         },
-                                        onToggleNotify = { slug ->
-                                            val src = library.firstOrNull { it.slug == slug }?.sourceId ?: activeSourceId
-                                            scope.launch { repository.toggleNovelNotifications(slug, src) }
+                                        onToggleNotify = { entry ->
+                                            scope.launch { repository.toggleNovelNotifications(entry.slug, entry.sourceId) }
                                         },
-                                        onChangeCategory = { slug, cat ->
-                                            val src = library.firstOrNull { it.slug == slug }?.sourceId ?: activeSourceId
+                                        onChangeCategory = { entry, cat ->
                                             scope.launch {
-                                                repository.setLibraryCategory(slug, cat, src)
+                                                repository.setLibraryCategory(entry.slug, cat, entry.sourceId)
                                                 showMessage("Moved to ${cat.label}")
                                             }
                                         },
-                                        onRemove = { slug ->
-                                            val src = library.firstOrNull { it.slug == slug }?.sourceId ?: activeSourceId
+                                        onRemove = { entry ->
                                             scope.launch {
-                                                repository.removeFromLibrary(slug, src)
+                                                repository.removeFromLibrary(entry.slug, entry.sourceId)
                                                 showMessage("Removed from library")
                                             }
                                         },
@@ -390,9 +392,13 @@ fun DreamyReaderApp(
 
                             // Floating Expressive Navigation Dock
                             Surface(
-                                shape = RoundedCornerShape(30.dp),
+                                shape = RoundedCornerShape(32.dp),
                                 tonalElevation = 6.dp,
-                                shadowElevation = 10.dp,
+                                shadowElevation = 12.dp,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                ),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -402,6 +408,7 @@ fun DreamyReaderApp(
                                 NavigationBar(
                                     containerColor = Color.Transparent,
                                     windowInsets = WindowInsets(0, 0, 0, 0),
+                                    modifier = Modifier.height(68.dp),
                                 ) {
                                     HomeTab.entries.forEachIndexed { index, tab ->
                                         val selected = selectedTabIndex == index

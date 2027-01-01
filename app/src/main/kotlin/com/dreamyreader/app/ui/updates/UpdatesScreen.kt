@@ -221,7 +221,7 @@ fun UpdatesScreen(
                                     }
                                     Text("All caught up!", style = MaterialTheme.typography.titleLarge)
                                     Text(
-                                        "Add stories to your Library and enable notifications to get alerts whenever new chapters drop on Dreamy Translations.",
+                                        "Add stories to your Library and enable notifications to get alerts whenever new free chapters drop across your sources.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -294,6 +294,11 @@ fun UpdatesScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 )
                                 Text("No releases scheduled for $selectedDay", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Only sources that publish release schedules appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                                 FilledTonalButton(onClick = onRefreshSchedules) {
                                     Text("Refresh schedule")
                                 }

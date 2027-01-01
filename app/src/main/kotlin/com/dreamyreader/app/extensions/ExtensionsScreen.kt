@@ -3,6 +3,7 @@ package com.dreamyreader.app.extensions
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -343,6 +344,7 @@ fun ExtensionsScreen(
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -357,7 +359,7 @@ fun ExtensionsScreen(
                                 Text("Add a new site extension", style = MaterialTheme.typography.titleMedium)
                             }
                             Text(
-                                "Implement NovelSource under extensions/<site>/, register it in SourceRegistry.defaultRegistry(), and add an entry to extensions/index.json on GitHub.",
+                                "Add a declarative JSON config (json_api, html_ssr, or nextjs_rsc) to extensions/sites/ and register it in extensions/index.json — zero APK rebuild needed.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

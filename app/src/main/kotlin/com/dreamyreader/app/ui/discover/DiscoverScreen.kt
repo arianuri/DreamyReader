@@ -1,6 +1,7 @@
 package com.dreamyreader.app.ui.discover
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +20,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
@@ -64,10 +69,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -183,16 +191,23 @@ fun DiscoverScreen(
         )
         catalog.isEmpty() && error != null -> DreamyErrorState(error, onRetry = onRefresh, modifier = modifier)
         else -> {
-            PullToRefreshBox(
-                isRefreshing = isLoading,
-                onRefresh = onRefresh,
-                modifier = modifier.fillMaxSize(),
-            ) {
-                LazyColumn(
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            val showScrollTop by remember {
+                derivedStateOf { listState.firstVisibleItemIndex >= 4 }
+            }
+            Box(modifier = modifier.fillMaxSize()) {
+                PullToRefreshBox(
+                    isRefreshing = isLoading,
+                    onRefresh = onRefresh,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     // Header
                     item(key = "header") {
                         Column(
@@ -388,10 +403,11 @@ fun DiscoverScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(featured, key = { "feat_${it.sourceId}::${it.slug}" }) { novel ->
+                                itemsIndexed(featured, key = { _, it -> "feat_${it.sourceId}::${it.slug}" }) { index, novel ->
                                     val srcMeta = if (isGlobalFeed) sourcesById[novel.sourceId]?.metadata else null
                                     FeaturedHeroCard(
                                         novel = novel,
+                                        rank = index + 1,
                                         sourceLabel = srcMeta?.name,
                                         sourceColor = srcMeta?.let { Color(it.iconColorArgb) },
                                         onClick = { onNovelClick(novel) },
@@ -544,6 +560,20 @@ fun DiscoverScreen(
                         }
                     }
                 }
+                }
+                AnimatedVisibility(
+                    visible = showScrollTop,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 104.dp),
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Scroll to top")
+                    }
+                }
             }
         }
     }
@@ -552,23 +582,25 @@ fun DiscoverScreen(
 @Composable
 private fun FeaturedHeroCard(
     novel: NovelSummary,
+    rank: Int? = null,
     sourceLabel: String? = null,
     sourceColor: Color? = null,
     onClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier
-            .width(248.dp)
-            .height(164.dp)
+            .width(260.dp)
+            .height(174.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             DreamyCoverImage(
                 url = novel.bestImageUrl,
                 contentDescription = novel.title,
-                cornerRadius = 28.dp,
+                cornerRadius = 30.dp,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -577,13 +609,30 @@ private fun FeaturedHeroCard(
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.08f),
-                                0.45f to Color.Black.copy(alpha = 0.35f),
-                                1.0f to Color.Black.copy(alpha = 0.88f),
+                                0.0f to Color.Black.copy(alpha = 0.14f),
+                                0.42f to Color.Black.copy(alpha = 0.34f),
+                                1.0f to Color.Black.copy(alpha = 0.90f),
                             ),
                         ),
                     ),
             )
+            if (rank != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.56f),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1009,6 +1058,7 @@ private fun ChooseSourceWelcomeState(
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.26f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectSource(source.id) },
@@ -1045,6 +1095,11 @@ private fun ChooseSourceWelcomeState(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

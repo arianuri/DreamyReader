@@ -1,9 +1,13 @@
 package com.dreamyreader.app.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,23 +27,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -50,12 +59,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dreamyreader.app.data.LibraryCategory
 import com.dreamyreader.app.data.LibraryEntry
+import com.dreamyreader.app.extensions.NovelSource
 import com.dreamyreader.app.ui.components.DreamyCoverImage
 import com.dreamyreader.app.ui.components.StatusPill
 import com.dreamyreader.app.ui.components.formatRelativeTime
@@ -74,15 +85,18 @@ fun LibraryScreen(
     library: List<LibraryEntry>,
     isCheckingUpdates: Boolean,
     onCheckUpdates: () -> Unit,
-    onNovelClick: (String) -> Unit,
-    onResumeChapter: (String, Int) -> Unit,
-    onToggleNotify: (String) -> Unit,
-    onChangeCategory: (String, LibraryCategory) -> Unit,
-    onRemove: (String) -> Unit,
+    onNovelClick: (LibraryEntry) -> Unit,
+    onResumeChapter: (LibraryEntry, Int) -> Unit,
+    onToggleNotify: (LibraryEntry) -> Unit,
+    onChangeCategory: (LibraryEntry, LibraryCategory) -> Unit,
+    onRemove: (LibraryEntry) -> Unit,
     onBrowseClick: () -> Unit,
+    sourcesById: Map<String, NovelSource> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     var selectedFilter by remember { mutableStateOf(LibraryFilterTab.ALL) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val totalUnread = remember(library) { library.sumOf { it.unreadUpdateCount } }
     val continueReading = remember(library) {
@@ -90,7 +104,7 @@ fun LibraryScreen(
             .maxByOrNull { it.lastReadAt }
     }
 
-    val displayed = remember(library, selectedFilter) {
+    val displayed = remember(library, selectedFilter, searchQuery) {
         val base = when (selectedFilter) {
             LibraryFilterTab.ALL -> library
             LibraryFilterTab.UPDATES -> library.filter { it.unreadUpdateCount > 0 }
@@ -99,7 +113,11 @@ fun LibraryScreen(
             LibraryFilterTab.COMPLETED -> library.filter { it.category == LibraryCategory.COMPLETED }
             LibraryFilterTab.ON_HOLD -> library.filter { it.category == LibraryCategory.ON_HOLD }
         }
-        base.sortedWith(
+        val q = searchQuery.trim().lowercase()
+        val searched = if (q.isEmpty()) base else base.filter {
+            it.title.lowercase().contains(q) || it.author.lowercase().contains(q)
+        }
+        searched.sortedWith(
             compareByDescending<LibraryEntry> { it.unreadUpdateCount > 0 }
                 .thenByDescending { it.lastReadAt }
                 .thenByDescending { it.addedAt },
@@ -138,19 +156,58 @@ fun LibraryScreen(
                                 color = if (totalUnread > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        FilledTonalButton(
-                            onClick = onCheckUpdates,
-                            enabled = !isCheckingUpdates && library.isNotEmpty(),
-                            shape = RoundedCornerShape(50),
-                        ) {
-                            if (isCheckingUpdates) {
-                                LoadingIndicator(modifier = Modifier.size(18.dp))
-                            } else {
-                                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (library.isNotEmpty()) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        showSearch = !showSearch
+                                        if (!showSearch) searchQuery = ""
+                                    },
+                                ) {
+                                    Icon(
+                                        if (showSearch) Icons.Rounded.Clear else Icons.Rounded.Search,
+                                        contentDescription = "Search library",
+                                    )
+                                }
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text("Check")
+                            FilledTonalButton(
+                                onClick = onCheckUpdates,
+                                enabled = !isCheckingUpdates && library.isNotEmpty(),
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                if (isCheckingUpdates) {
+                                    LoadingIndicator(modifier = Modifier.size(18.dp))
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("Check")
+                            }
                         }
+                    }
+
+                    AnimatedVisibility(visible = showSearch && library.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search your library…") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Clear, "Clear")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                unfocusedBorderColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
                     // Expressive stats row
@@ -186,12 +243,14 @@ fun LibraryScreen(
             }
 
             // Continue reading spotlight
-            if (continueReading != null && selectedFilter == LibraryFilterTab.ALL) {
+            if (continueReading != null && selectedFilter == LibraryFilterTab.ALL && searchQuery.isBlank()) {
+                val srcMeta = sourcesById[continueReading.sourceId]?.metadata
                 item(key = "continue_card") {
                     ContinueReadingCard(
                         entry = continueReading,
+                        sourceLabel = srcMeta?.name,
                         onResume = {
-                            onResumeChapter(continueReading.slug, continueReading.lastReadChapterIndex ?: 0)
+                            onResumeChapter(continueReading, continueReading.lastReadChapterIndex ?: 0)
                         },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
@@ -264,27 +323,45 @@ fun LibraryScreen(
 
                 if (displayed.isEmpty()) {
                     item(key = "lib_tab_empty") {
-                        Text(
-                            text = "No stories in ${selectedFilter.label}.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
-                        )
+                                .padding(horizontal = 24.dp, vertical = 36.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = if (searchQuery.isNotBlank()) "No library matches for \"$searchQuery\""
+                                else "No stories in ${selectedFilter.label}.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    selectedFilter = LibraryFilterTab.ALL
+                                    searchQuery = ""
+                                },
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text("Show all")
+                            }
+                        }
                     }
                 } else {
-                    items(displayed, key = { it.slug }) { entry ->
+                    items(displayed, key = { "${it.sourceId}::${it.slug}" }) { entry ->
+                        val srcMeta = sourcesById[entry.sourceId]?.metadata
                         LibraryEntryCard(
                             entry = entry,
-                            onClick = { onNovelClick(entry.slug) },
+                            sourceLabel = srcMeta?.name,
+                            sourceColor = srcMeta?.let { Color(it.iconColorArgb) },
+                            onClick = { onNovelClick(entry) },
                             onResume = {
-                                onResumeChapter(entry.slug, (entry.lastReadChapterIndex ?: 0))
+                                onResumeChapter(entry, (entry.lastReadChapterIndex ?: 0))
                             },
-                            onToggleNotify = { onToggleNotify(entry.slug) },
-                            onChangeCategory = { cat -> onChangeCategory(entry.slug, cat) },
-                            onRemove = { onRemove(entry.slug) },
+                            onToggleNotify = { onToggleNotify(entry) },
+                            onChangeCategory = { cat -> onChangeCategory(entry, cat) },
+                            onRemove = { onRemove(entry) },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
@@ -321,6 +398,7 @@ private fun StatTile(
 @Composable
 private fun ContinueReadingCard(
     entry: LibraryEntry,
+    sourceLabel: String? = null,
     onResume: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -336,6 +414,7 @@ private fun ContinueReadingCard(
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -352,9 +431,11 @@ private fun ContinueReadingCard(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "CONTINUE READING",
+                    text = if (!sourceLabel.isNullOrBlank()) "CONTINUE · ${sourceLabel.uppercase()}" else "CONTINUE READING",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     entry.title,
@@ -388,6 +469,8 @@ private fun ContinueReadingCard(
 @Composable
 private fun LibraryEntryCard(
     entry: LibraryEntry,
+    sourceLabel: String? = null,
+    sourceColor: Color? = null,
     onClick: () -> Unit,
     onResume: () -> Unit,
     onToggleNotify: () -> Unit,
@@ -404,9 +487,14 @@ private fun LibraryEntryCard(
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
+            .border(
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                shape = RoundedCornerShape(26.dp),
+            )
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier
@@ -475,7 +563,17 @@ private fun LibraryEntryCard(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (!sourceLabel.isNullOrBlank()) {
+                        StatusPill(
+                            text = sourceLabel,
+                            containerColor = (sourceColor ?: MaterialTheme.colorScheme.secondary).copy(alpha = 0.16f),
+                            contentColor = sourceColor ?: MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                     if (entry.unreadUpdateCount > 0) {
                         StatusPill(
                             text = "+${entry.unreadUpdateCount} new",
