@@ -27,7 +27,7 @@ class DreamyRepository(
     val sourceRegistry: SourceRegistry,
     private val store: LocalStore,
 ) {
-    private val _activeSourceId = MutableStateFlow(DEFAULT_SOURCE_ID)
+    private val _activeSourceId = MutableStateFlow("")
     val activeSourceId: StateFlow<String> = _activeSourceId.asStateFlow()
 
     private val _sources = MutableStateFlow(sourceRegistry.allSources())
@@ -120,12 +120,23 @@ class DreamyRepository(
         _sources.value = sourceRegistry.allSources()
 
         val settings = store.settingsFlow.first()
-        val resolvedActive = sourceRegistry.getOrDefault(settings.activeSourceId).id
+        // Fresh installs have activeSourceId = "" (no source selected).
+        // Returning users automatically restore the last source they used.
+        val resolvedActive = if (settings.activeSourceId.isBlank()) {
+            ""
+        } else {
+            sourceRegistry.getOrNull(settings.activeSourceId)?.id ?: ""
+        }
         _activeSourceId.value = resolvedActive
-        val cachedCatalog = store.loadCatalog(resolvedActive)
-        catalogBySource[resolvedActive] = cachedCatalog
-        _catalog.value = cachedCatalog
-        _schedules.value = store.loadSchedules(resolvedActive)
+        if (resolvedActive.isNotBlank()) {
+            val cachedCatalog = store.loadCatalog(resolvedActive)
+            catalogBySource[resolvedActive] = cachedCatalog
+            _catalog.value = cachedCatalog
+            _schedules.value = store.loadSchedules(resolvedActive)
+        } else {
+            _catalog.value = emptyList()
+            _schedules.value = emptyList()
+        }
         _library.value = store.loadLibrary()
         _blacklist.value = store.loadBlacklist()
         _updates.value = store.loadUpdates()
@@ -267,6 +278,11 @@ class DreamyRepository(
         sourceId: String = _activeSourceId.value,
     ): Result<List<NovelSummary>> {
         ensureInitialized()
+        if (sourceId.isBlank()) {
+            _catalog.value = emptyList()
+            _catalogError.value = null
+            return Result.success(emptyList())
+        }
         val source = sourceFor(sourceId)
         val existing = catalogBySource[source.id].orEmpty()
         if (!force && existing.isNotEmpty() && _catalogError.value == null) {
@@ -304,6 +320,10 @@ class DreamyRepository(
         sourceId: String = _activeSourceId.value,
     ): Result<List<ScheduleEntry>> {
         ensureInitialized()
+        if (sourceId.isBlank()) {
+            _schedules.value = emptyList()
+            return Result.success(emptyList())
+        }
         val source = sourceFor(sourceId)
         if (!source.metadata.capabilities.supportsSchedules) {
             if (source.id == _activeSourceId.value) _schedules.value = emptyList()

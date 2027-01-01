@@ -95,7 +95,9 @@ fun DreamyReaderApp(
     val allSources by repository.sources.collectAsStateWithLifecycle()
     val remoteExtensionIds by repository.remoteExtensionIds.collectAsStateWithLifecycle()
     val updatingExtensionIds by repository.updatingExtensionIds.collectAsStateWithLifecycle()
-    val activeSource = remember(activeSourceId, allSources) { repository.sourceFor(activeSourceId) }
+    val activeSource = remember(activeSourceId, allSources) {
+        if (activeSourceId.isBlank()) null else repository.sourceFor(activeSourceId)
+    }
     val catalog by repository.catalog.collectAsStateWithLifecycle()
     val schedules by repository.schedules.collectAsStateWithLifecycle()
     val library by repository.library.collectAsStateWithLifecycle()
@@ -225,6 +227,8 @@ fun DreamyReaderApp(
                             ) { tab ->
                                 when (tab) {
                                     HomeTab.DISCOVER -> DiscoverScreen(
+                                        sources = allSources,
+                                        activeSourceId = activeSourceId,
                                         catalog = catalog,
                                         filteredItems = filteredItems,
                                         featured = featured,
@@ -235,6 +239,14 @@ fun DreamyReaderApp(
                                         blacklistedHiddenCount = blacklistedHiddenCount,
                                         isLoading = isCatalogLoading,
                                         error = catalogError,
+                                        onSelectSource = { srcId ->
+                                            scope.launch {
+                                                repository.setActiveSource(srcId)
+                                                val name = repository.sourceFor(srcId).name
+                                                showMessage("Switched to $name")
+                                            }
+                                        },
+                                        onOpenExtensions = { backStack.add(ExtensionsRoute) },
                                         onQueryChange = { searchQuery = it },
                                         onFiltersChange = { filters = it },
                                         onRefresh = {
@@ -326,8 +338,8 @@ fun DreamyReaderApp(
                                     HomeTab.SETTINGS -> SettingsScreen(
                                         settings = settings,
                                         blacklist = blacklist,
-                                        activeSourceName = activeSource.name,
-                                        activeSourceUrl = activeSource.baseUrl,
+                                        activeSourceName = activeSource?.name ?: "None selected",
+                                        activeSourceUrl = activeSource?.baseUrl ?: "https://github.com/arianuri/DreamyReader",
                                         extensionCount = allSources.size,
                                         offlineCacheBytes = offlineCacheBytes,
                                         onUpdateSettings = { next ->

@@ -24,12 +24,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
@@ -78,6 +82,7 @@ import com.dreamyreader.app.data.NovelSummary
 import com.dreamyreader.app.data.SortOption
 import com.dreamyreader.app.data.StatusFilter
 import com.dreamyreader.app.data.TagFilterState
+import com.dreamyreader.app.extensions.NovelSource
 import com.dreamyreader.app.ui.components.DreamyCoverImage
 import com.dreamyreader.app.ui.components.DreamyErrorState
 import com.dreamyreader.app.ui.components.DreamyLoadingState
@@ -89,6 +94,8 @@ import com.dreamyreader.app.ui.components.formatCompactCount
 
 @Composable
 fun DiscoverScreen(
+    sources: List<NovelSource>,
+    activeSourceId: String,
     catalog: List<NovelSummary>,
     filteredItems: List<FilteredNovelItem>,
     featured: List<NovelSummary>,
@@ -99,6 +106,8 @@ fun DiscoverScreen(
     blacklistedHiddenCount: Int,
     isLoading: Boolean,
     error: String?,
+    onSelectSource: (String) -> Unit,
+    onOpenExtensions: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFiltersChange: (TagFilterState) -> Unit,
     onRefresh: () -> Unit,
@@ -109,6 +118,26 @@ fun DiscoverScreen(
     modifier: Modifier = Modifier,
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showSourceSheet by remember { mutableStateOf(false) }
+    val activeSource = remember(sources, activeSourceId) {
+        sources.firstOrNull { it.id == activeSourceId }
+    }
+
+    if (showSourceSheet) {
+        SourceSwitcherBottomSheet(
+            sources = sources,
+            activeSourceId = activeSourceId,
+            onSelect = { srcId ->
+                showSourceSheet = false
+                onSelectSource(srcId)
+            },
+            onManageExtensions = {
+                showSourceSheet = false
+                onOpenExtensions()
+            },
+            onDismiss = { showSourceSheet = false },
+        )
+    }
 
     val genreCounts = remember(catalog) {
         catalog.flatMap { it.genres }.groupingBy { it }.eachCount()
@@ -135,7 +164,15 @@ fun DiscoverScreen(
     }
 
     when {
-        catalog.isEmpty() && isLoading -> DreamyLoadingState("Fetching Dreamy Translations catalog…", modifier)
+        activeSource == null -> {
+            ChooseSourceWelcomeState(
+                sources = sources,
+                onSelectSource = onSelectSource,
+                onOpenExtensions = onOpenExtensions,
+                modifier = modifier,
+            )
+        }
+        catalog.isEmpty() && isLoading -> DreamyLoadingState("Fetching ${activeSource.name} catalog…", modifier)
         catalog.isEmpty() && error != null -> DreamyErrorState(error, onRetry = onRefresh, modifier = modifier)
         else -> {
             PullToRefreshBox(
@@ -162,7 +199,7 @@ fun DiscoverScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Dreamy Reader",
                                         style = MaterialTheme.typography.headlineLarge,
@@ -202,6 +239,60 @@ fun DiscoverScreen(
                                     ) {
                                         FilledTonalIconButton(onClick = { showFilterSheet = true }) {
                                             Icon(Icons.Rounded.Tune, contentDescription = "Filters & tags")
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Home screen Source Switcher Pill
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { showSourceSheet = true },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    activeSource?.let { Color(it.metadata.iconColorArgb) }
+                                                        ?: MaterialTheme.colorScheme.primary,
+                                                ),
+                                        )
+                                        Text(
+                                            text = activeSource?.name ?: "Select source",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Icon(Icons.Rounded.ArrowDropDown, "Switch source", Modifier.size(18.dp))
+                                    }
+                                }
+                                if (sources.size > 1) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(sources, key = { "sw_${it.id}" }) { src ->
+                                            val sel = src.id == activeSourceId
+                                            if (!sel) {
+                                                AssistChip(
+                                                    onClick = { onSelectSource(src.id) },
+                                                    label = { Text(src.name, maxLines = 1) },
+                                                    shape = RoundedCornerShape(50),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -756,6 +847,207 @@ private fun TagFilterBottomSheet(
                         Text("Show $resultCount stories")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChooseSourceWelcomeState(
+    sources: List<NovelSource>,
+    onSelectSource: (String) -> Unit,
+    onOpenExtensions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "welcome_header") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Welcome to Dreamy Reader",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = "Choose a source below to start browsing. The app will remember your last active source automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+        }
+
+        items(sources, key = { "welcome_${it.id}" }) { source ->
+            val meta = source.metadata
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectSource(source.id) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(meta.iconColorArgb)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = meta.name.take(2).uppercase(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(meta.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = meta.description.ifBlank { meta.baseUrl },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "welcome_store") {
+            FilledTonalButton(
+                onClick = onOpenExtensions,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+            ) {
+                Icon(Icons.Rounded.Storefront, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Browse Extension Store")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceSwitcherBottomSheet(
+    sources: List<NovelSource>,
+    activeSourceId: String,
+    onSelect: (String) -> Unit,
+    onManageExtensions: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Switch Source", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Your last selected source is restored automatically when you reopen the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            sources.forEach { source ->
+                val meta = source.metadata
+                val selected = source.id == activeSourceId
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(source.id) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(meta.iconColorArgb)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = meta.name.take(2).uppercase(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(meta.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "${meta.baseUrl} · v${meta.version}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                "Active",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            FilledTonalButton(
+                onClick = onManageExtensions,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Storefront, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Extensions & Store")
             }
         }
     }

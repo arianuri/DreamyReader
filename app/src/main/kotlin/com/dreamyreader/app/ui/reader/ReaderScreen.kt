@@ -26,25 +26,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +81,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -139,6 +153,36 @@ fun ReaderScreen(
         ReaderFontFamily.MONO -> FontFamily.Monospace
     }
 
+    val latestAutoAdvance by rememberUpdatedState(readerSettings.ttsAutoAdvanceChapter)
+    val latestFreeNextRef = remember { mutableStateOf<com.dreamyreader.app.data.ChapterNavRef?>(null) }
+
+    // Android built-in Text-to-Speech narrator
+    val tts = remember(context) {
+        TtsReaderController(
+            context = context,
+            onChapterFinished = {
+                if (latestAutoAdvance) {
+                    val next = latestFreeNextRef.value
+                    if (next != null) {
+                        currentIndex = next.index
+                    }
+                }
+            },
+        )
+    }
+
+    DisposableEffect(tts) {
+        onDispose { tts.shutdown() }
+    }
+
+    LaunchedEffect(readerSettings.ttsSpeechRate, readerSettings.ttsPitch, readerSettings.ttsVoiceName) {
+        tts.updateSettings(
+            rate = readerSettings.ttsSpeechRate,
+            pitch = readerSettings.ttsPitch,
+            voiceName = readerSettings.ttsVoiceName,
+        )
+    }
+
     // Keep screen on handling
     DisposableEffect(readerSettings.keepScreenOn) {
         val window = (context as? Activity)?.window
@@ -169,6 +213,7 @@ fun ReaderScreen(
             chaptersList.isEmpty() || chaptersList.any { it.index == ref.index }
         }
     }
+    latestFreeNextRef.value = freeNextRef
 
     // Race-free chapter loader: runs directly inside LaunchedEffect so rapid
     // prev/next taps cancel stale requests automatically, and never awaits
@@ -228,9 +273,25 @@ fun ReaderScreen(
         }
     }
 
+    // Feed paragraphs to TTS whenever chapter content finishes loading
+    LaunchedEffect(paragraphs, chapter?.index) {
+        if (paragraphs.isNotEmpty()) {
+            tts.setChapterParagraphs(paragraphs, autoStartIfActive = true)
+        }
+    }
+
+    // Keep the actively spoken paragraph scrolled into view
+    LaunchedEffect(tts.currentParagraphIndex, tts.isActive) {
+        if (tts.isActive && paragraphs.isNotEmpty() && !isLoading) {
+            val targetItem = (tts.currentParagraphIndex + 1).coerceIn(0, paragraphs.size)
+            listState.animateScrollToItem(targetItem)
+        }
+    }
+
     if (showSettingsSheet) {
         ReaderSettingsSheet(
             settings = readerSettings,
+            availableVoices = tts.availableVoices,
             onChange = onUpdateReaderSettings,
             onDismiss = { showSettingsSheet = false },
         )
@@ -417,14 +478,36 @@ fun ReaderScreen(
 
                     items(paragraphs.size, key = { "p_$it" }) { i ->
                         val para = paragraphs[i]
-                        Text(
-                            text = para,
-                            fontFamily = fontFamily,
-                            fontSize = readerSettings.fontSizeSp.sp,
-                            lineHeight = (readerSettings.fontSizeSp * readerSettings.lineHeightMultiplier).sp,
-                            color = fgColor,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        val isSpoken = tts.isActive && tts.currentParagraphIndex == i
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSpoken) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                    else Color.Transparent,
+                                )
+                                .then(
+                                    if (tts.isActive) {
+                                        Modifier.clickable { tts.playFrom(i) }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(
+                                    horizontal = if (isSpoken) 10.dp else 0.dp,
+                                    vertical = if (isSpoken) 6.dp else 0.dp,
+                                ),
+                        ) {
+                            Text(
+                                text = para,
+                                fontFamily = fontFamily,
+                                fontSize = readerSettings.fontSizeSp.sp,
+                                lineHeight = (readerSettings.fontSizeSp * readerSettings.lineHeightMultiplier).sp,
+                                color = fgColor,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
 
                     // Chapter end navigation block
@@ -550,6 +633,24 @@ fun ReaderScreen(
                             )
                         }
                         IconButton(onClick = {
+                            if (paragraphs.isEmpty()) {
+                                onMessage("Wait for chapter text to load")
+                            } else if (tts.errorMessage != null) {
+                                onMessage(tts.errorMessage!!)
+                            } else if (!tts.isActive) {
+                                val firstVis = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                                tts.playFrom(firstVis.coerceAtMost(paragraphs.lastIndex))
+                            } else {
+                                tts.togglePlayPause()
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Headphones,
+                                contentDescription = "Read aloud (TTS)",
+                                tint = if (tts.isActive && tts.isPlaying) MaterialTheme.colorScheme.primary else fgColor,
+                            )
+                        }
+                        IconButton(onClick = {
                             scope.launch {
                                 repository.toggleBookmarkChapter(slug, currentIndex, sourceId)
                                 onMessage(
@@ -576,6 +677,96 @@ fun ReaderScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .padding(bottom = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // Compact floating TTS Mini-Player when Read Aloud is active
+        AnimatedVisibility(
+            visible = tts.isActive && chapter != null,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(
+                    bottom = if (chromeVisible) FloatingToolbarDefaults.ScreenOffset + 76.dp
+                    else FloatingToolbarDefaults.ScreenOffset,
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
+        ) {
+            val speedSteps = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                tonalElevation = 8.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    val ttsProgress = if (paragraphs.size <= 1) 0f
+                    else (tts.currentParagraphIndex.toFloat() / (paragraphs.size - 1).toFloat()).coerceIn(0f, 1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                            Text(
+                                text = if (tts.isPlaying) "Reading aloud" else "Paused",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "¶ ${tts.currentParagraphIndex + 1} / ${paragraphs.size.coerceAtLeast(1)}",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val cur = readerSettings.ttsSpeechRate
+                                    val next = speedSteps.firstOrNull { it > cur + 0.05f } ?: speedSteps.first()
+                                    onUpdateReaderSettings(readerSettings.copy(ttsSpeechRate = next))
+                                },
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%.2g×", readerSettings.ttsSpeechRate),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            )
+                        }
+                        IconButton(onClick = { tts.skipPrev() }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.SkipPrevious, "Previous paragraph")
+                        }
+                        FilledIconButton(
+                            onClick = { tts.togglePlayPause() },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                if (tts.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                if (tts.isPlaying) "Pause" else "Play",
+                            )
+                        }
+                        IconButton(onClick = { tts.skipNext() }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.SkipNext, "Next paragraph")
+                        }
+                        IconButton(onClick = { tts.stop() }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Close, "Stop TTS")
+                        }
+                    }
+                    LinearWavyProgressIndicator(
+                        progress = { ttsProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                     )
                 }
             }
@@ -633,6 +824,7 @@ fun ReaderScreen(
 @Composable
 private fun ReaderSettingsSheet(
     settings: ReaderSettings,
+    availableVoices: List<TtsVoiceOption>,
     onChange: (ReaderSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -643,6 +835,7 @@ private fun ReaderSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -744,6 +937,69 @@ private fun ReaderSettingsSheet(
                     checked = settings.keepScreenOn,
                     onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) },
                 )
+            }
+
+            HorizontalDivider()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.Headphones, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Read Aloud (TTS)", style = MaterialTheme.typography.titleMedium)
+            }
+
+            SliderSettingRow(
+                label = "Speech speed",
+                valueLabel = String.format(Locale.US, "%.2fx", settings.ttsSpeechRate),
+                value = settings.ttsSpeechRate,
+                range = 0.5f..2.5f,
+                onValueChange = { onChange(settings.copy(ttsSpeechRate = it)) },
+            )
+
+            SliderSettingRow(
+                label = "Voice pitch",
+                valueLabel = String.format(Locale.US, "%.2fx", settings.ttsPitch),
+                value = settings.ttsPitch,
+                range = 0.7f..1.5f,
+                onValueChange = { onChange(settings.copy(ttsPitch = it)) },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Auto-advance to next free chapter", style = MaterialTheme.typography.bodyMedium)
+                Switch(
+                    checked = settings.ttsAutoAdvanceChapter,
+                    onCheckedChange = { onChange(settings.copy(ttsAutoAdvanceChapter = it)) },
+                )
+            }
+
+            if (availableVoices.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Voice", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = settings.ttsVoiceName == null,
+                            onClick = { onChange(settings.copy(ttsVoiceName = null)) },
+                            label = { Text("Default") },
+                            shape = RoundedCornerShape(50),
+                        )
+                        availableVoices.forEach { voice ->
+                            FilterChip(
+                                selected = settings.ttsVoiceName == voice.name,
+                                onClick = { onChange(settings.copy(ttsVoiceName = voice.name)) },
+                                label = { Text(voice.label, maxLines = 1) },
+                                shape = RoundedCornerShape(50),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

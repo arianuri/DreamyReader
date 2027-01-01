@@ -271,6 +271,10 @@ data class ReaderSettings(
     val paragraphSpacingDp: Float = 14f,
     val horizontalPaddingDp: Float = 20f,
     val keepScreenOn: Boolean = false,
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val ttsAutoAdvanceChapter: Boolean = true,
+    val ttsVoiceName: String? = null,
 )
 
 @Serializable
@@ -283,8 +287,8 @@ data class AppSettings(
     val wifiOnlyChecks: Boolean = false,
     val autoCacheReadChapters: Boolean = true,
     val chapterSortDescending: Boolean = true,
-    val activeSourceId: String = DEFAULT_SOURCE_ID,
-    val enabledSourceIds: Set<String> = setOf(DEFAULT_SOURCE_ID, "konkon_ink"),
+    val activeSourceId: String = "",
+    val enabledSourceIds: Set<String> = emptySet(),
     val extensionStoreRepos: List<String> = listOf(DEFAULT_STORE_MANIFEST_URL),
     val lastUpdateCheckMs: Long = 0L,
     val reader: ReaderSettings = ReaderSettings(),
