@@ -1,89 +1,36 @@
-# Writing Extensions for Dreamy Reader
+# Independent Over-the-Air (OTA) Extensions Guide
 
-Dreamy Reader uses a modular **`NovelSource`** extension framework. Dreamy Translations itself is implemented as the built-in extension [`DreamyTranslationsSource`](app/src/main/kotlin/com/dreamyreader/app/extensions/dreamy/DreamyTranslationsSource.kt).
+Starting with **Dreamy Reader v1.3.0**, extensions can be **installed and updated independently of the Android APK** directly from GitHub!
 
-## How the Architecture Works
+## How It Works
 
-- **`extensions/NovelSource.kt`** — Defines `NovelSource`, `SourceMetadata`, and `SourceCapabilities`.
-- **`extensions/SourceRegistry.kt`** — Central registry holding all extensions, sharing a single HTTP/2 + 16 MB disk-cached `OkHttpClient`, and routing deep links across extensions.
-- **`extensions/dreamy/`** — Self-contained Dreamy Translations extension (`DreamyTranslationsSource.kt` + `RscParser.kt`).
-- **Source-scoped storage** — Catalogs, schedules, offline chapters, library entries, and update notifications are all keyed by `sourceId::slug`, so different sites never collide.
-- **Free-only update checks** — `DreamyRepository.checkForLibraryUpdates()` groups your saved library by `sourceId`, fetches each enabled source once, and notifies only when `latestFreeChapter` increases.
+1. **`extensions/index.json`** — The store catalog listing every extension, its latest `version`, and a `schemaUrl` pointing to its JSON definition.
+2. **`extensions/sites/<id>.json`** — The declarative site definition (`RemoteExtensionDef`).
+3. **In-App Hot Reload** — When you open **Settings → Extensions & Sources → Store** and tap **Update** or **Install**:
+   - The app downloads the JSON definition directly from GitHub (no APK download, no reinstall, no Android Unknown Sources prompt!).
+   - Persists it to `filesDir/remote_extensions/<id>.json`.
+   - Hot-registers it in `SourceRegistry` immediately, overriding older built-in versions when `remote.version >= builtin.version`.
+   - You can revert any built-in extension back to its compiled version (or uninstall a remote-only extension) with **Reset/Remove**.
 
-## Adding a New Website in 3 Steps
+## Supported Engine Types
 
-### 1. Create a package under `extensions/<site>/`
-For example: `app/src/main/kotlin/com/dreamyreader/app/extensions/mysite/MySiteSource.kt`
+### 1. `type: "json_api"` (Generic REST JSON Sites)
+Add **any** new REST JSON novel site by creating `extensions/sites/<id>.json` and adding it to `extensions/index.json` — **zero Kotlin / zero APK rebuild required**!
+See [`extensions/sites/konkon_ink.json`](extensions/sites/konkon_ink.json) for a complete real-world example with:
+- Parallel `latestUpdatesMapping` enrichment
+- Base64 media URL templates (`{key_b64}`, `{key}`, `{width}`)
+- Multi-volume paginated chapter lists
+- Strict `is_locked` / `user_has_access` enforcement
+- Deep-link host & path matching
 
-```kotlin
-package com.dreamyreader.app.extensions.mysite
+### 2. `type: "nextjs_rsc"` (Configurable Next.js RSC Sites)
+Allows updating base URLs, paths, headers, User-Agent, and capabilities over the air for Dreamy Translations (see [`extensions/sites/dreamy_translations.json`](extensions/sites/dreamy_translations.json)) or compatible sites.
 
-import com.dreamyreader.app.data.*
-import com.dreamyreader.app.extensions.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
+### 3. Custom Compiled Kotlin Extensions (`NovelSource`)
+For sites with completely custom HTML/crypto protocols, you can still implement [`NovelSource`](app/src/main/kotlin/com/dreamyreader/app/extensions/NovelSource.kt) and register it in [`SourceRegistry.defaultRegistry()`](app/src/main/kotlin/com/dreamyreader/app/extensions/SourceRegistry.kt).
 
-class MySiteSource(
-    private val okHttpClient: OkHttpClient,
-) : NovelSource {
+## Updating an Extension Without Updating the App
 
-    override val metadata = SourceMetadata(
-        id = "my_site",                     // unique, stable ID (used in cache/library keys)
-        name = "My Novel Site",
-        baseUrl = "https://example.com",
-        version = "1.0.0",
-        language = "en",
-        description = "Short description shown in Extensions Manager.",
-        iconColorArgb = 0xFF0E7C7B,         // badge accent color
-        capabilities = SourceCapabilities(
-            supportsSchedules = false,
-            supportsIllustrations = false,
-            supportsThemeColors = false,
-            supportsRecommendations = false,
-            supportsCommissions = false,
-            supportsFreeOnlyUpdates = true,
-        ),
-    )
-
-    override suspend fun fetchCatalog(): List<NovelSummary> = withContext(Dispatchers.IO) {
-        // Fetch & parse list of novels. Always set `sourceId = id`.
-        emptyList()
-    }
-
-    override suspend fun fetchNovelDetail(slug: String): NovelDetail = withContext(Dispatchers.IO) {
-        // Fetch synopsis, genres, tags, free/paid chapter flags, and optional illustrations.
-        NovelDetail(id = 0, title = slug, slug = slug, sourceId = id)
-    }
-
-    override suspend fun fetchChapter(slug: String, index: Int): ChapterContent = withContext(Dispatchers.IO) {
-        // Only populate `content` when the chapter is free/accessible!
-        ChapterContent(slug = slug, sourceId = id, index = index, title = "Chapter $index")
-    }
-
-    // Optional overrides:
-    override suspend fun fetchSchedules(): List<ScheduleEntry> = emptyList()
-    override fun splitParagraphs(content: String): List<String> = defaultSplitParagraphs(content)
-    override fun matchDeepLink(url: String): String? = null
-}
-```
-
-### 2. Register it in `SourceRegistry.defaultRegistry()`
-In `app/src/main/kotlin/com/dreamyreader/app/extensions/SourceRegistry.kt`:
-
-```kotlin
-initialSources = listOf(
-    DreamyTranslationsSource(okHttpClient = client),
-    MySiteSource(okHttpClient = client),
-)
-```
-
-### 3. Build & Switch
-Open **Settings → Extensions & Sources** in the app, tap your new site to make it active, and browse! Your existing Dreamy Translations library continues receiving free-only update notifications alongside the new source.
-
-## Tips
-- Populate `sourceId = id` on **every** returned model (`NovelSummary`, `NovelDetail`, `ChapterContent`, `ScheduleEntry`).
-- Populate `latestFreeChapter` accurately in `fetchCatalog()` so free-only update notifications work properly.
-- Run CPU-heavy parsing inside `withContext(Dispatchers.Default)` and network calls inside `withContext(Dispatchers.IO)`.
-- Reuse the shared `okHttpClient` passed into your constructor to benefit from HTTP/2 pooling and the 16 MB disk cache.
+1. Edit `extensions/sites/<id>.json` on GitHub and bump `"version"` (e.g., `"1.1.0"` → `"1.2.0"`).
+2. Bump the matching `"version"` in `extensions/index.json`.
+3. In Dreamy Reader, go to **Settings → Extensions & Sources → Store**, tap **Refresh**, then tap **Update**. Done in under 1 second!
