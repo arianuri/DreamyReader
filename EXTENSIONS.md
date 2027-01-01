@@ -23,10 +23,19 @@ See [`extensions/sites/konkon_ink.json`](extensions/sites/konkon_ink.json) for a
 - Strict `is_locked` / `user_has_access` enforcement
 - Deep-link host & path matching
 
-### 2. `type: "nextjs_rsc"` (Configurable Next.js RSC Sites)
+### 2. `type: "html_ssr"` (Generic Server-Rendered HTML Sites)
+Add **any** SSR HTML novel site (Laravel/Livewire, WordPress, custom Blade/Jinja/Rails templates) using declarative CSS selectors in `extensions/sites/<id>.json` — **zero Kotlin / zero APK rebuild required** once Dreamy Reader v1.5.0+ is installed!
+See [`extensions/sites/novelroll.json`](extensions/sites/novelroll.json) for a complete real-world example with:
+- Parallel paginated catalog scraping (`maxPages`, `concurrency`)
+- Paginated table of contents with `chaptersReverseOrder`
+- Clean `<article>` content extraction with `removeSelectors`
+- Automatic filtering of unreleased/locked chapters (`lockedAttr`, `chapterLockedSelector`)
+- Deep-link host & path matching
+
+### 3. `type: "nextjs_rsc"` (Configurable Next.js RSC Sites)
 Allows updating base URLs, paths, headers, User-Agent, and capabilities over the air for Dreamy Translations (see [`extensions/sites/dreamy_translations.json`](extensions/sites/dreamy_translations.json)) or compatible sites.
 
-### 3. Custom Compiled Kotlin Extensions (`NovelSource`)
+### 4. Custom Compiled Kotlin Extensions (`NovelSource`)
 For sites with completely custom HTML/crypto protocols, you can still implement [`NovelSource`](app/src/main/kotlin/com/dreamyreader/app/extensions/NovelSource.kt) and register it in [`SourceRegistry.defaultRegistry()`](app/src/main/kotlin/com/dreamyreader/app/extensions/SourceRegistry.kt).
 
 ## Updating an Extension Without Updating the App

@@ -41,6 +41,23 @@
       "schemaUrl": "https://raw.githubusercontent.com/arianuri/DreamyReader/main/extensions/sites/konkon_ink.json",
       "sourceUrl": "https://github.com/arianuri/DreamyReader/tree/main/extensions/sites/konkon_ink.json",
       "releaseUrl": "https://github.com/arianuri/DreamyReader/releases"
+    },
+    {
+      "id": "novelroll",
+      "name": "NovelRoll",
+      "baseUrl": "https://novelroll.com",
+      "version": "1.0.0",
+      "language": "en",
+      "description": "Web novels & light novels from NovelRoll with genres, full paginated table of contents, and clean chapter reader.",
+      "iconColor": "#EA580C",
+      "packageType": "ota_json",
+      "author": "arianuri",
+      "capabilities": [
+        "free_only_updates"
+      ],
+      "schemaUrl": "https://raw.githubusercontent.com/arianuri/DreamyReader/main/extensions/sites/novelroll.json",
+      "sourceUrl": "https://github.com/arianuri/DreamyReader/tree/main/extensions/sites/novelroll.json",
+      "releaseUrl": "https://github.com/arianuri/DreamyReader/releases"
     }
   ]
 }

@@ -10,6 +10,7 @@ object RemoteSourceFactory {
     fun create(definition: RemoteExtensionDef, httpClient: OkHttpClient): NovelSource =
         when (definition.type.lowercase()) {
             "nextjs_rsc" -> DynamicRscSource(definition, httpClient)
+            "html_ssr", "html" -> HtmlSsrExtensionSource(definition, httpClient)
             else -> JsonApiExtensionSource(definition, httpClient)
         }
 }

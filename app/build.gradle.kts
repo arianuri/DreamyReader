@@ -13,8 +13,8 @@ android {
     applicationId = "com.dreamyreader.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 10
-    versionName = "1.4.0"
+    versionCode = 11
+    versionName = "1.5.0"
   }
 
   buildTypes {
@@ -77,6 +77,7 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.network.okhttp)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.jsoup)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.work.runtime.ktx)
 

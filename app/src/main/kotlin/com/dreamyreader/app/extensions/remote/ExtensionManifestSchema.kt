@@ -100,6 +100,77 @@ data class JsonChapterMapping(
     val chapterIdMode: String = "id",
 )
 
+@Serializable
+data class HtmlCatalogMapping(
+    val urlTemplate: String = "",
+    val maxPages: Int = 10,
+    val concurrency: Int = 6,
+    val nextPageSelector: String = "a[rel='next'], link[rel='next']",
+    val itemSelector: String = "",
+    val titleSelector: String = "a",
+    val linkSelector: String = "a",
+    val slugRegex: String = "/([^/?#]+)$",
+    val coverSelector: String = "img",
+    val coverAttr: String = "src",
+    val synopsisSelector: String = "",
+    val authorSelector: String = "",
+    val statusSelector: String = "",
+    val completedKeyword: String = "completed",
+    val genresSelector: String = "",
+    val latestChapterTitleSelector: String = "",
+    val latestChapterDateSelector: String = "time",
+    val latestChapterDateAttr: String = "datetime",
+    val chapterNumberRegex: String = "(?i)(?:chapter|ch\\.?|episode|ep\\.?)\\s*(\\d+)",
+    val lockedBadgeSelector: String = "",
+)
+
+@Serializable
+data class HtmlDetailMapping(
+    val urlTemplate: String = "",
+    val maxPages: Int = 20,
+    val nextPageSelector: String = "",
+    val titleSelector: String = "h1",
+    val coverSelector: String = "img",
+    val coverAttr: String = "src",
+    val authorSelector: String = "",
+    val statusSelector: String = "",
+    val completedKeyword: String = "completed",
+    val genresSelector: String = "",
+    val tagsSelector: String = "",
+    val synopsisSelector: String = "",
+    val synopsisRemoveSelectors: List<String> = emptyList(),
+    val chapterItemSelector: String = "li a",
+    val chapterLinkSelector: String = "a",
+    val chapterSlugAttr: String = "",
+    val chapterSlugRegex: String = "/([^/?#]+)$",
+    val chapterTitleSelector: String = "",
+    val chapterDateSelector: String = "time",
+    val chapterDateAttr: String = "datetime",
+    val chapterLockedSelector: String = "",
+    val chapterNumberRegex: String = "(?i)(?:chapter|ch\\.?|episode|ep\\.?)\\s*(\\d+)",
+    val chaptersReverseOrder: Boolean = false,
+)
+
+@Serializable
+data class HtmlChapterMapping(
+    val articleSelector: String = "article",
+    val titleSelector: String = "h1",
+    val titleAttr: String = "",
+    val contentSelector: String = "article",
+    val removeSelectors: List<String> = listOf("script", "style", "noscript", "button"),
+    val paragraphSelector: String = "p",
+    val prevUrlSelector: String = "",
+    val prevUrlAttr: String = "",
+    val prevTitleAttr: String = "",
+    val nextUrlSelector: String = "",
+    val nextUrlAttr: String = "",
+    val nextTitleAttr: String = "",
+    val lockedAttr: String = "",
+    val lockedSelector: String = "",
+    val dateSelector: String = "time",
+    val dateAttr: String = "datetime",
+)
+
 /**
  * Serializable, over-the-air updatable site extension definition.
  * Hosted on GitHub under `extensions/sites/<id>.json` and hot-loaded
@@ -110,7 +181,7 @@ data class RemoteExtensionDef(
     val schemaVersion: Int = 1,
     val id: String,
     val name: String,
-    val type: String = "json_api", // "json_api" or "nextjs_rsc"
+    val type: String = "json_api", // "json_api", "nextjs_rsc", or "html_ssr"
     val baseUrl: String,
     val apiBaseUrl: String = "",
     val version: String = "1.0.0",
@@ -132,6 +203,9 @@ data class RemoteExtensionDef(
     val latestUpdatesMapping: JsonLatestUpdatesMapping? = null,
     val detailMapping: JsonDetailMapping? = null,
     val chapterMapping: JsonChapterMapping? = null,
+    val htmlCatalogMapping: HtmlCatalogMapping? = null,
+    val htmlDetailMapping: HtmlDetailMapping? = null,
+    val htmlChapterMapping: HtmlChapterMapping? = null,
 )
 
 /**
