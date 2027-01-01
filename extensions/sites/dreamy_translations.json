@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "dreamy_translations",
+  "name": "Dreamy Translations",
+  "type": "nextjs_rsc",
+  "baseUrl": "https://dreamy-translations.com",
+  "version": "1.0.0",
+  "language": "en",
+  "description": "Translated Korean/Chinese/Japanese web novels with release schedules, chapter illustrations, and per-story accent colors.",
+  "iconColor": "#6342D2",
+  "capabilities": {
+    "schedules": true,
+    "illustrations": true,
+    "themeColors": true,
+    "recommendations": true,
+    "commissions": true,
+    "freeOnlyUpdates": true
+  },
+  "catalogPath": "/series",
+  "schedulesPath": "/latest",
+  "detailUrlTemplate": "/novel/{slug}",
+  "chapterUrlTemplate": "/novel/{slug}/chapter/{index}",
+  "deepLinkHosts": ["dreamy-translations.com", "www.dreamy-translations.com"],
+  "deepLinkPrefix": "novel"
+}
