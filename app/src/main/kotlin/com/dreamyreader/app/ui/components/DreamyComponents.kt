@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -270,6 +271,8 @@ fun NovelExpressiveCard(
     onClick: () -> Unit,
     onToggleLibrary: () -> Unit,
     onBlacklistNovel: () -> Unit,
+    sourceLabel: String? = null,
+    sourceColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val novel = item.novel
@@ -393,10 +396,17 @@ fun NovelExpressiveCard(
                     }
 
                     // Compact status/chapter badges
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (!sourceLabel.isNullOrBlank()) {
+                            StatusPill(
+                                text = sourceLabel,
+                                containerColor = (sourceColor ?: MaterialTheme.colorScheme.secondary).copy(alpha = 0.16f),
+                                contentColor = sourceColor ?: MaterialTheme.colorScheme.secondary,
+                            )
+                        }
                         StatusPill(
                             text = if (novel.completed) "Done" else "Ongoing",
                             containerColor = if (novel.completed) {

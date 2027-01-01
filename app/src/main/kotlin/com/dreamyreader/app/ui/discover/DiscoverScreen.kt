@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storefront
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import com.dreamyreader.app.data.BlacklistMode
 import com.dreamyreader.app.data.BlacklistState
 import com.dreamyreader.app.data.FilteredNovelItem
+import com.dreamyreader.app.data.GLOBAL_SOURCE_ID
 import com.dreamyreader.app.data.NovelSummary
 import com.dreamyreader.app.data.SortOption
 import com.dreamyreader.app.data.StatusFilter
@@ -99,7 +101,7 @@ fun DiscoverScreen(
     catalog: List<NovelSummary>,
     filteredItems: List<FilteredNovelItem>,
     featured: List<NovelSummary>,
-    librarySlugs: Set<String>,
+    libraryKeys: Set<String>,
     query: String,
     filters: TagFilterState,
     blacklist: BlacklistState,
@@ -111,7 +113,7 @@ fun DiscoverScreen(
     onQueryChange: (String) -> Unit,
     onFiltersChange: (TagFilterState) -> Unit,
     onRefresh: () -> Unit,
-    onNovelClick: (String) -> Unit,
+    onNovelClick: (NovelSummary) -> Unit,
     onToggleLibrary: (NovelSummary) -> Unit,
     onBlacklistNovel: (NovelSummary) -> Unit,
     onOpenBlacklistManager: () -> Unit,
@@ -119,9 +121,11 @@ fun DiscoverScreen(
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
+    val isGlobalFeed = activeSourceId == GLOBAL_SOURCE_ID
     val activeSource = remember(sources, activeSourceId) {
-        sources.firstOrNull { it.id == activeSourceId }
+        if (isGlobalFeed) null else sources.firstOrNull { it.id == activeSourceId }
     }
+    val sourcesById = remember(sources) { sources.associateBy { it.id } }
 
     if (showSourceSheet) {
         SourceSwitcherBottomSheet(
@@ -164,7 +168,7 @@ fun DiscoverScreen(
     }
 
     when {
-        activeSource == null -> {
+        !isGlobalFeed && activeSource == null -> {
             ChooseSourceWelcomeState(
                 sources = sources,
                 onSelectSource = onSelectSource,
@@ -172,7 +176,11 @@ fun DiscoverScreen(
                 modifier = modifier,
             )
         }
-        catalog.isEmpty() && isLoading -> DreamyLoadingState("Fetching ${activeSource.name} catalog…", modifier)
+        catalog.isEmpty() && isLoading -> DreamyLoadingState(
+            if (isGlobalFeed) "Fetching all ${sources.size} sources…"
+            else "Fetching ${activeSource?.name ?: "source"} catalog…",
+            modifier,
+        )
         catalog.isEmpty() && error != null -> DreamyErrorState(error, onRetry = onRefresh, modifier = modifier)
         else -> {
             PullToRefreshBox(
@@ -207,6 +215,7 @@ fun DiscoverScreen(
                                     )
                                     Text(
                                         text = "${filteredItems.size} of ${catalog.size} stories" +
+                                            (if (isGlobalFeed) " · ${sources.size} sources" else "") +
                                             if (blacklistedHiddenCount > 0 && blacklist.mode == BlacklistMode.HIDE) {
                                                 " · $blacklistedHiddenCount hidden"
                                             } else "",
@@ -263,17 +272,26 @@ fun DiscoverScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    activeSource?.let { Color(it.metadata.iconColorArgb) }
-                                                        ?: MaterialTheme.colorScheme.primary,
-                                                ),
-                                        )
+                                        if (isGlobalFeed) {
+                                            Icon(
+                                                Icons.Rounded.Public,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        activeSource?.let { Color(it.metadata.iconColorArgb) }
+                                                            ?: MaterialTheme.colorScheme.primary,
+                                                    ),
+                                            )
+                                        }
                                         Text(
-                                            text = activeSource?.name ?: "Select source",
+                                            text = if (isGlobalFeed) "All Sources" else (activeSource?.name ?: "Select source"),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -282,18 +300,51 @@ fun DiscoverScreen(
                                         Icon(Icons.Rounded.ArrowDropDown, "Switch source", Modifier.size(18.dp))
                                     }
                                 }
-                                if (sources.size > 1) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        items(sources, key = { "sw_${it.id}" }) { src ->
-                                            val sel = src.id == activeSourceId
-                                            if (!sel) {
-                                                AssistChip(
-                                                    onClick = { onSelectSource(src.id) },
-                                                    label = { Text(src.name, maxLines = 1) },
-                                                    shape = RoundedCornerShape(50),
-                                                )
-                                            }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (!isGlobalFeed && sources.size > 1) {
+                                        item(key = "sw_global") {
+                                            AssistChip(
+                                                onClick = { onSelectSource(GLOBAL_SOURCE_ID) },
+                                                label = { Text("All", maxLines = 1) },
+                                                leadingIcon = { Icon(Icons.Rounded.Public, null, Modifier.size(15.dp)) },
+                                                shape = RoundedCornerShape(50),
+                                            )
                                         }
+                                    }
+                                    items(sources, key = { "sw_${it.id}" }) { src ->
+                                        val sel = !isGlobalFeed && src.id == activeSourceId
+                                        if (!sel) {
+                                            AssistChip(
+                                                onClick = { onSelectSource(src.id) },
+                                                label = { Text(src.name, maxLines = 1) },
+                                                shape = RoundedCornerShape(50),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Non-blocking partial error banner (e.g. one source failed during Global refresh)
+                            if (!error.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = error,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        TextButton(onClick = onRefresh) { Text("Retry") }
                                     }
                                 }
                             }
@@ -337,10 +388,13 @@ fun DiscoverScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(featured, key = { "feat_${it.slug}" }) { novel ->
+                                items(featured, key = { "feat_${it.sourceId}::${it.slug}" }) { novel ->
+                                    val srcMeta = if (isGlobalFeed) sourcesById[novel.sourceId]?.metadata else null
                                     FeaturedHeroCard(
                                         novel = novel,
-                                        onClick = { onNovelClick(novel.slug) },
+                                        sourceLabel = srcMeta?.name,
+                                        sourceColor = srcMeta?.let { Color(it.iconColorArgb) },
+                                        onClick = { onNovelClick(novel) },
                                     )
                                 }
                             }
@@ -475,11 +529,14 @@ fun DiscoverScreen(
                             }
                         }
                     } else {
-                        items(filteredItems, key = { it.novel.slug }) { item ->
+                        items(filteredItems, key = { "${it.novel.sourceId}::${it.novel.slug}" }) { item ->
+                            val srcMeta = if (isGlobalFeed) sourcesById[item.novel.sourceId]?.metadata else null
                             NovelExpressiveCard(
                                 item = item,
-                                inLibrary = librarySlugs.contains(item.novel.slug),
-                                onClick = { onNovelClick(item.novel.slug) },
+                                inLibrary = libraryKeys.contains("${item.novel.sourceId}::${item.novel.slug}"),
+                                sourceLabel = srcMeta?.name,
+                                sourceColor = srcMeta?.let { Color(it.iconColorArgb) },
+                                onClick = { onNovelClick(item.novel) },
                                 onToggleLibrary = { onToggleLibrary(item.novel) },
                                 onBlacklistNovel = { onBlacklistNovel(item.novel) },
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -495,6 +552,8 @@ fun DiscoverScreen(
 @Composable
 private fun FeaturedHeroCard(
     novel: NovelSummary,
+    sourceLabel: String? = null,
+    sourceColor: Color? = null,
     onClick: () -> Unit,
 ) {
     Card(
@@ -531,6 +590,13 @@ private fun FeaturedHeroCard(
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (!sourceLabel.isNullOrBlank()) {
+                    StatusPill(
+                        text = sourceLabel,
+                        containerColor = (sourceColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.92f),
+                        contentColor = Color.White,
+                    )
+                }
                 StatusPill(
                     text = if (novel.completed) "Completed" else "Ongoing",
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
@@ -898,6 +964,46 @@ private fun ChooseSourceWelcomeState(
             }
         }
 
+        item(key = "welcome_global") {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectSource(GLOBAL_SOURCE_ID) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Public, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("All Sources (Global Feed)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            text = "Browse, search, and filter stories from all ${sources.size} installed sources together.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
         items(sources, key = { "welcome_${it.id}" }) { source ->
             val meta = source.metadata
             Surface(
@@ -985,6 +1091,48 @@ private fun SourceSwitcherBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            val globalSelected = activeSourceId == GLOBAL_SOURCE_ID
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = if (globalSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(GLOBAL_SOURCE_ID) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Public, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("All Sources (Global Feed)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Unified feed from all ${sources.size} sources",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (globalSelected) {
+                        Icon(Icons.Rounded.CheckCircle, "Active", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
 
             sources.forEach { source ->
                 val meta = source.metadata

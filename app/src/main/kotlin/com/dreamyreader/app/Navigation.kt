@@ -54,6 +54,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.dreamyreader.app.data.AppSettings
 import com.dreamyreader.app.data.AppThemeMode
 import com.dreamyreader.app.data.DreamyRepository
+import com.dreamyreader.app.data.GLOBAL_SOURCE_ID
 import com.dreamyreader.app.data.LibraryUpdateWorker
 import com.dreamyreader.app.data.TagFilterState
 import com.dreamyreader.app.data.UpdateNotificationHelper
@@ -96,7 +97,8 @@ fun DreamyReaderApp(
     val remoteExtensionIds by repository.remoteExtensionIds.collectAsStateWithLifecycle()
     val updatingExtensionIds by repository.updatingExtensionIds.collectAsStateWithLifecycle()
     val activeSource = remember(activeSourceId, allSources) {
-        if (activeSourceId.isBlank()) null else repository.sourceFor(activeSourceId)
+        if (activeSourceId.isBlank() || activeSourceId == GLOBAL_SOURCE_ID) null
+        else repository.sourceFor(activeSourceId)
     }
     val catalog by repository.catalog.collectAsStateWithLifecycle()
     val schedules by repository.schedules.collectAsStateWithLifecycle()
@@ -126,7 +128,8 @@ fun DreamyReaderApp(
 
     LaunchedEffect(Unit) {
         repository.ensureInitialized()
-        repository.refreshCatalog(force = catalog.isEmpty())
+        val isGlobal = repository.activeSourceId.value == GLOBAL_SOURCE_ID
+        repository.refreshCatalog(force = !isGlobal && catalog.isEmpty())
     }
 
     LaunchedEffect(selectedTabIndex) {
@@ -147,8 +150,12 @@ fun DreamyReaderApp(
         }
     }
 
+    val libraryKeys = remember(library) {
+        library.map { "${it.sourceId}::${it.slug}" }.toSet()
+    }
     val librarySlugs = remember(library, activeSourceId) {
-        library.filter { it.sourceId == activeSourceId }.map { it.slug }.toSet()
+        if (activeSourceId == GLOBAL_SOURCE_ID) library.map { it.slug }.toSet()
+        else library.filter { it.sourceId == activeSourceId }.map { it.slug }.toSet()
     }
     val filteredItems = remember(catalog, searchQuery, filters, blacklist) {
         repository.filterCatalog(catalog, searchQuery, filters, blacklist)
@@ -232,7 +239,7 @@ fun DreamyReaderApp(
                                         catalog = catalog,
                                         filteredItems = filteredItems,
                                         featured = featured,
-                                        librarySlugs = librarySlugs,
+                                        libraryKeys = libraryKeys,
                                         query = searchQuery,
                                         filters = filters,
                                         blacklist = blacklist,
@@ -242,7 +249,8 @@ fun DreamyReaderApp(
                                         onSelectSource = { srcId ->
                                             scope.launch {
                                                 repository.setActiveSource(srcId)
-                                                val name = repository.sourceFor(srcId).name
+                                                val name = if (srcId == GLOBAL_SOURCE_ID) "All Sources (Global Feed)"
+                                                else repository.sourceFor(srcId).name
                                                 showMessage("Switched to $name")
                                             }
                                         },
@@ -252,12 +260,12 @@ fun DreamyReaderApp(
                                         onRefresh = {
                                             scope.launch { repository.refreshCatalog(force = true) }
                                         },
-                                        onNovelClick = { slug ->
-                                            backStack.add(NovelDetailRoute(slug = slug, sourceId = activeSourceId))
+                                        onNovelClick = { novel ->
+                                            backStack.add(NovelDetailRoute(slug = novel.slug, sourceId = novel.sourceId))
                                         },
                                         onToggleLibrary = { novel ->
                                             scope.launch {
-                                                if (librarySlugs.contains(novel.slug)) {
+                                                if (libraryKeys.contains("${novel.sourceId}::${novel.slug}")) {
                                                     repository.removeFromLibrary(novel.slug, novel.sourceId)
                                                     showMessage("Removed \"${novel.title}\" from Library")
                                                 } else {
@@ -338,7 +346,11 @@ fun DreamyReaderApp(
                                     HomeTab.SETTINGS -> SettingsScreen(
                                         settings = settings,
                                         blacklist = blacklist,
-                                        activeSourceName = activeSource?.name ?: "None selected",
+                                        activeSourceName = when {
+                                            activeSourceId == GLOBAL_SOURCE_ID -> "All Sources (${allSources.size})"
+                                            activeSource != null -> activeSource.name
+                                            else -> "None selected"
+                                        },
                                         activeSourceUrl = activeSource?.baseUrl ?: "https://github.com/arianuri/DreamyReader",
                                         extensionCount = allSources.size,
                                         offlineCacheBytes = offlineCacheBytes,

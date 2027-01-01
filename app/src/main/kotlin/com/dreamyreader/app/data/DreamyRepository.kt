@@ -14,6 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +25,8 @@ import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.UUID
+
+const val GLOBAL_SOURCE_ID = "__global__"
 
 class DreamyRepository(
     val sourceRegistry: SourceRegistry,
@@ -121,21 +126,28 @@ class DreamyRepository(
 
         val settings = store.settingsFlow.first()
         // Fresh installs have activeSourceId = "" (no source selected).
-        // Returning users automatically restore the last source they used.
-        val resolvedActive = if (settings.activeSourceId.isBlank()) {
-            ""
-        } else {
-            sourceRegistry.getOrNull(settings.activeSourceId)?.id ?: ""
+        // Returning users automatically restore the last source (or Global Feed) they used.
+        val resolvedActive = when {
+            settings.activeSourceId.isBlank() -> ""
+            settings.activeSourceId == GLOBAL_SOURCE_ID -> GLOBAL_SOURCE_ID
+            else -> sourceRegistry.getOrNull(settings.activeSourceId)?.id ?: ""
         }
         _activeSourceId.value = resolvedActive
-        if (resolvedActive.isNotBlank()) {
-            val cachedCatalog = store.loadCatalog(resolvedActive)
-            catalogBySource[resolvedActive] = cachedCatalog
-            _catalog.value = cachedCatalog
-            _schedules.value = store.loadSchedules(resolvedActive)
-        } else {
-            _catalog.value = emptyList()
-            _schedules.value = emptyList()
+        when (resolvedActive) {
+            GLOBAL_SOURCE_ID -> {
+                _catalog.value = loadCachedGlobalCatalog()
+                _schedules.value = loadCachedGlobalSchedules()
+            }
+            "" -> {
+                _catalog.value = emptyList()
+                _schedules.value = emptyList()
+            }
+            else -> {
+                val cachedCatalog = store.loadCatalog(resolvedActive)
+                catalogBySource[resolvedActive] = cachedCatalog
+                _catalog.value = cachedCatalog
+                _schedules.value = store.loadSchedules(resolvedActive)
+            }
         }
         _library.value = store.loadLibrary()
         _blacklist.value = store.loadBlacklist()
@@ -145,8 +157,46 @@ class DreamyRepository(
         initialized = true
     }
 
+    private suspend fun loadCachedGlobalCatalog(): List<NovelSummary> {
+        val all = sourceRegistry.allSources()
+        val merged = mutableListOf<NovelSummary>()
+        for (src in all) {
+            val cached = catalogBySource[src.id] ?: store.loadCatalog(src.id).also {
+                catalogBySource[src.id] = it
+            }
+            merged.addAll(cached)
+        }
+        return merged.distinctBy { entryKey(it.sourceId, it.slug) }
+    }
+
+    private suspend fun loadCachedGlobalSchedules(): List<ScheduleEntry> {
+        val all = sourceRegistry.allSources().filter { it.metadata.capabilities.supportsSchedules }
+        val merged = mutableListOf<ScheduleEntry>()
+        for (src in all) {
+            merged.addAll(store.loadSchedules(src.id))
+        }
+        return merged
+    }
+
+    private fun currentMergedGlobalCatalog(): List<NovelSummary> =
+        sourceRegistry.allSources()
+            .flatMap { catalogBySource[it.id].orEmpty() }
+            .distinctBy { entryKey(it.sourceId, it.slug) }
+
     suspend fun setActiveSource(sourceId: String) {
         ensureInitialized()
+        if (sourceId == GLOBAL_SOURCE_ID) {
+            if (_activeSourceId.value == GLOBAL_SOURCE_ID) return
+            _activeSourceId.value = GLOBAL_SOURCE_ID
+            updateSettings { it.copy(activeSourceId = GLOBAL_SOURCE_ID) }
+            val cached = loadCachedGlobalCatalog()
+            _catalog.value = cached
+            _schedules.value = loadCachedGlobalSchedules()
+            _catalogError.value = null
+            // Always fetch missing sources in background; full force only if nothing is cached yet
+            refreshCatalog(force = false, sourceId = GLOBAL_SOURCE_ID)
+            return
+        }
         val resolved = sourceRegistry.getOrDefault(sourceId)
         if (_activeSourceId.value == resolved.id) return
         _activeSourceId.value = resolved.id
@@ -283,6 +333,9 @@ class DreamyRepository(
             _catalogError.value = null
             return Result.success(emptyList())
         }
+        if (sourceId == GLOBAL_SOURCE_ID) {
+            return refreshGlobalCatalog(force = force)
+        }
         val source = sourceFor(sourceId)
         val existing = catalogBySource[source.id].orEmpty()
         if (!force && existing.isNotEmpty() && _catalogError.value == null) {
@@ -315,6 +368,73 @@ class DreamyRepository(
         }
     }
 
+    private suspend fun refreshGlobalCatalog(force: Boolean): Result<List<NovelSummary>> = coroutineScope {
+        val all = sourceRegistry.allSources()
+        if (all.isEmpty()) {
+            _catalog.value = emptyList()
+            _catalogError.value = "No sources installed yet"
+            return@coroutineScope Result.success(emptyList())
+        }
+
+        // Only refresh sources that are empty (when !force) or all sources (when force)
+        val targets = if (force) {
+            all
+        } else {
+            all.filter { catalogBySource[it.id].isNullOrEmpty() }
+        }
+        if (targets.isEmpty()) {
+            val merged = currentMergedGlobalCatalog()
+            if (_activeSourceId.value == GLOBAL_SOURCE_ID) _catalog.value = merged
+            return@coroutineScope Result.success(merged)
+        }
+
+        if (_activeSourceId.value == GLOBAL_SOURCE_ID) {
+            _isCatalogLoading.value = true
+            _catalogError.value = null
+        }
+
+        return@coroutineScope try {
+            val failures = Collections.synchronizedList(mutableListOf<String>())
+            targets.map { src ->
+                async {
+                    try {
+                        val fresh = src.fetchCatalog()
+                        catalogBySource[src.id] = fresh
+                        store.saveCatalog(fresh, src.id)
+                        if (_activeSourceId.value == GLOBAL_SOURCE_ID) {
+                            _catalog.value = currentMergedGlobalCatalog()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures.add("${src.name}: ${e.message ?: "failed"}")
+                    }
+                }
+            }.awaitAll()
+
+            val merged = currentMergedGlobalCatalog()
+            if (_activeSourceId.value == GLOBAL_SOURCE_ID) {
+                _catalog.value = merged
+                _catalogError.value = if (failures.isNotEmpty() && merged.isEmpty()) {
+                    failures.joinToString("\n")
+                } else if (failures.isNotEmpty()) {
+                    "Partial refresh (${failures.size} source failed)"
+                } else {
+                    null
+                }
+            }
+            if (merged.isEmpty() && failures.isNotEmpty()) {
+                Result.failure(Exception(failures.joinToString("; ")))
+            } else {
+                Result.success(merged)
+            }
+        } finally {
+            if (_activeSourceId.value == GLOBAL_SOURCE_ID) {
+                _isCatalogLoading.value = false
+            }
+        }
+    }
+
     suspend fun refreshSchedules(
         force: Boolean = false,
         sourceId: String = _activeSourceId.value,
@@ -323,6 +443,34 @@ class DreamyRepository(
         if (sourceId.isBlank()) {
             _schedules.value = emptyList()
             return Result.success(emptyList())
+        }
+        if (sourceId == GLOBAL_SOURCE_ID) {
+            return coroutineScope {
+                val schedSources = sourceRegistry.allSources().filter { it.metadata.capabilities.supportsSchedules }
+                val lists = schedSources.map { src ->
+                    async {
+                        try {
+                            val fresh = src.fetchSchedules()
+                            val catalogBySlug = catalogBySource[src.id].orEmpty().associateBy { it.slug }
+                            val enriched = fresh.map { entry ->
+                                if (entry.coverUrl != null) entry
+                                else entry.copy(coverUrl = catalogBySlug[entry.slug]?.bestImageUrl)
+                            }
+                            store.saveSchedules(enriched, src.id)
+                            enriched
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            store.loadSchedules(src.id)
+                        }
+                    }
+                }.awaitAll()
+                val merged = lists.flatten()
+                if (_activeSourceId.value == GLOBAL_SOURCE_ID) {
+                    _schedules.value = merged
+                }
+                Result.success(merged)
+            }
         }
         val source = sourceFor(sourceId)
         if (!source.metadata.capabilities.supportsSchedules) {
