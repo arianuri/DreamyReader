@@ -28,7 +28,7 @@
       "id": "konkon_ink",
       "name": "Konkon",
       "baseUrl": "https://www.konkon.ink",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "language": "en",
       "description": "950+ web novels & light novels via Konkon's public API with genres, tags, and multi-page chapter listings.",
       "iconColor": "#2E9E6B",
